@@ -322,28 +322,50 @@ function heliofusionExoticizerController:initStateMachine()
   })
 
   self.stateMachine:createState("waitEnd", "Wait End", {
-    onInit = function ()
-      self.stateMachine.data.waitEndTime = computer.uptime()
-      self.stateMachine.data.notifyLongEndTime = false
-    end,
-    onUpdate = function ()
-      local _, itemsCount = self:getOutputs()
+  onInit = function ()
+    self.stateMachine.data.waitEndTime = computer.uptime()
+    self.stateMachine.data.notifyLongEndTime = false
+  end,
+  onUpdate = function ()
+    local _, itemsCount = self:getOutputs()
+    local diff = math.ceil(computer.uptime() - self.stateMachine.data.waitEndTime)
 
-      local diff = math.ceil(computer.uptime() - self.stateMachine.data.waitEndTime)
-
-      if itemsCount ~= 0 then
-        while self:tryCancelFakeRecipe() == false do
-          os.sleep(0.1)
-        end
-
-        self.stateMachine.data.outputs = nil
-        self.stateMachine:setState("idle")
-      elseif diff > 240 and self.stateMachine.data.notifyLongEndTime == false then
-        self.stateMachine.data.notifyLongEndTime = true
-        event.push("log_warning", "More than four minutes in the wait end state: "..diff)
+    -- Success path: outputs appeared
+    if itemsCount ~= 0 then
+      while self:tryCancelFakeRecipe() == false do
+        os.sleep(0.1)
       end
+
+      -- Force clear the fake pattern so it doesn't linger
+      pcall(function() self:clearPattern() end)
+
+      self.stateMachine.data.outputs = nil
+      self.stateMachine:setState("idle")
+      return
     end
-  })
+
+    -- Hard timeout: force recovery after ~5 minutes even if outputs never appear
+    if diff > 300 then
+      event.push("log_warning", "Wait End timed out after "..diff.."s – forcing recovery")
+
+      while self:tryCancelFakeRecipe() == false do
+        os.sleep(0.1)
+      end
+
+      pcall(function() self:clearPattern() end)
+
+      self.stateMachine.data.outputs = nil
+      self.stateMachine:setState("idle")
+      return
+    end
+
+    -- Soft warning at 4 minutes (original behavior)
+    if diff > 240 and self.stateMachine.data.notifyLongEndTime == false then
+      self.stateMachine.data.notifyLongEndTime = true
+      event.push("log_warning", "More than four minutes in the wait end state: "..diff)
+    end
+  end
+})
 
   self.stateMachine:createState("error", "Error", {
     onInit = function ()
