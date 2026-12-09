@@ -345,7 +345,7 @@ function heliofusionExoticizerController:initStateMachine()
     end
 
     -- Hard timeout: force recovery after ~5 minutes even if outputs never appear
-    if diff > 300 then
+    if diff > 60 then
       event.push("log_warning", "Wait End timed out after "..diff.."s – forcing recovery")
 
       while self:tryCancelFakeRecipe() == false do
